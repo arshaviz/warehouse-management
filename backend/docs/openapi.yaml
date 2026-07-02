@@ -1,0 +1,382 @@
+openapi: 3.0.3
+info:
+  title: Warehouse Item Management API
+  version: "1.0.0"
+  description: >
+    REST API for warehouse item management: items, locations, multi-branch warehouses,
+    stock movements (receive/issue/transfer/adjust), requisitions with approval,
+    audit log, and JWT auth with admin/staff roles.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Items
+  - name: Stock
+  - name: Locations
+  - name: Warehouses
+  - name: Requests
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Login and receive a JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, example: admin }
+                password: { type: string, example: admin123 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        "401": { description: Invalid credentials }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Current user profile
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+
+  /items:
+    get:
+      tags: [Items]
+      summary: List items (filter, search, sort, pagination)
+      parameters:
+        - { name: category, in: query, schema: { type: string } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: sort, in: query, schema: { type: string, example: -created_at } }
+        - { name: low_stock, in: query, schema: { type: boolean } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 10 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    post:
+      tags: [Items]
+      summary: Create item (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ItemInput' } } }
+      responses:
+        "201": { description: Created }
+        "409": { description: SKU already exists }
+        "422": { description: Validation failed }
+
+  /items/stats:
+    get:
+      tags: [Items]
+      summary: Dashboard stats
+      responses:
+        "200": { description: OK }
+
+  /items/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Items]
+      summary: Item detail
+      responses:
+        "200": { description: OK }
+        "404": { description: Not found }
+    put:
+      tags: [Items]
+      summary: Update item (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ItemInput' } } }
+      responses:
+        "200": { description: OK }
+        "404": { description: Not found }
+    delete:
+      tags: [Items]
+      summary: Soft delete item (admin)
+      responses:
+        "200": { description: OK }
+
+  /stock/{item_id}:
+    get:
+      tags: [Stock]
+      summary: Stock of an item across locations
+      parameters:
+        - { name: item_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: OK }
+
+  /stock/{item_id}/transactions:
+    get:
+      tags: [Stock]
+      summary: Transaction history for an item
+      parameters:
+        - { name: item_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: OK }
+
+  /transactions:
+    get:
+      tags: [Stock]
+      summary: Global transaction audit log
+      parameters:
+        - { name: type, in: query, schema: { type: string, enum: [RECEIVE, ISSUE, TRANSFER_IN, TRANSFER_OUT, ADJUST] } }
+        - { name: item_id, in: query, schema: { type: string } }
+        - { name: warehouse_id, in: query, schema: { type: string }, description: Filter by branch }
+      responses:
+        "200": { description: OK }
+
+  /stock/receive:
+    post:
+      tags: [Stock]
+      summary: Receive stock into a location
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item_id, location_id, qty]
+              properties:
+                item_id: { type: string, format: uuid }
+                location_id: { type: string, format: uuid }
+                qty: { type: integer, minimum: 1 }
+                note: { type: string }
+      responses:
+        "200": { description: OK }
+        "422": { description: Validation failed }
+
+  /stock/transfer:
+    post:
+      tags: [Stock]
+      summary: Transfer stock between locations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item_id, from_location_id, to_location_id, qty]
+              properties:
+                item_id: { type: string, format: uuid }
+                from_location_id: { type: string, format: uuid }
+                to_location_id: { type: string, format: uuid }
+                qty: { type: integer, minimum: 1 }
+                note: { type: string }
+      responses:
+        "200": { description: OK }
+        "422": { description: Insufficient stock or validation failed }
+
+  /stock/issue:
+    post:
+      tags: [Stock]
+      summary: Issue stock out of a location (goods out)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item_id, location_id, qty]
+              properties:
+                item_id: { type: string, format: uuid }
+                location_id: { type: string, format: uuid }
+                qty: { type: integer, minimum: 1 }
+                note: { type: string }
+      responses:
+        "200": { description: OK }
+        "422": { description: Insufficient stock or validation failed }
+
+  /stock/adjust:
+    post:
+      tags: [Stock]
+      summary: Adjust stock to an absolute quantity (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item_id, location_id, new_qty]
+              properties:
+                item_id: { type: string, format: uuid }
+                location_id: { type: string, format: uuid }
+                new_qty: { type: integer, minimum: 0 }
+                note: { type: string }
+      responses:
+        "200": { description: OK }
+
+  /locations:
+    get:
+      tags: [Locations]
+      summary: List locations
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Locations]
+      summary: Create location (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LocationInput' } } }
+      responses:
+        "201": { description: Created }
+
+  /locations/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Locations]
+      summary: Update location (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LocationInput' } } }
+      responses:
+        "200": { description: OK }
+    delete:
+      tags: [Locations]
+      summary: Delete location (admin)
+      responses:
+        "200": { description: OK }
+        "409": { description: Location has stock }
+
+  /warehouses:
+    get:
+      tags: [Warehouses]
+      summary: List branches (warehouses)
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Warehouses]
+      summary: Create branch (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WarehouseInput' } } }
+      responses:
+        "201": { description: Created }
+        "409": { description: Branch code already exists }
+
+  /warehouses/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Warehouses]
+      summary: Update branch (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WarehouseInput' } } }
+      responses:
+        "200": { description: OK }
+    delete:
+      tags: [Warehouses]
+      summary: Delete branch (admin)
+      responses:
+        "200": { description: OK }
+        "409": { description: Branch has locations }
+
+  /requests:
+    get:
+      tags: [Requests]
+      summary: List requisitions
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [PENDING, APPROVED, REJECTED] } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 10 } }
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Requests]
+      summary: Submit a requisition (restock / goods-out / new-item)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RequestInput' } } }
+      responses:
+        "201": { description: Created }
+        "422": { description: Validation failed }
+
+  /requests/{id}/approve:
+    post:
+      tags: [Requests]
+      summary: Approve a requisition (admin) — executes the movement/creation
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: OK }
+        "409": { description: Already reviewed }
+        "422": { description: Insufficient stock }
+
+  /requests/{id}/reject:
+    post:
+      tags: [Requests]
+      summary: Reject a requisition (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: OK }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Envelope:
+      type: object
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        data: {}
+        meta:
+          type: object
+          properties:
+            page: { type: integer }
+            limit: { type: integer }
+            total: { type: integer }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              reason: { type: string }
+    ItemInput:
+      type: object
+      required: [sku, name, category, unit]
+      properties:
+        sku: { type: string, example: SKU-BLD-0111 }
+        name: { type: string, example: Semen Tiga Roda 50kg }
+        category: { type: string, example: Bahan Bangunan }
+        unit: { type: string, example: Sak }
+        min_stock: { type: integer, example: 50 }
+    LocationInput:
+      type: object
+      required: [code, zone, type]
+      properties:
+        code: { type: string, example: A1-R03 }
+        zone: { type: string, example: Zona A }
+        type: { type: string, example: Storage }
+        warehouse_id: { type: string, format: uuid, description: Owning branch }
+    WarehouseInput:
+      type: object
+      required: [code, name, city]
+      properties:
+        code: { type: string, example: JKT }
+        name: { type: string, example: Gudang Pusat Jakarta }
+        city: { type: string, example: Kota Jakarta Pusat }
+    RequestInput:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [INBOUND, OUTBOUND, NEW_ITEM] }
+        item_id: { type: string, format: uuid, description: Required for INBOUND/OUTBOUND }
+        location_id: { type: string, format: uuid, description: Required for INBOUND/OUTBOUND }
+        qty: { type: integer, minimum: 1 }
+        sku: { type: string, description: For NEW_ITEM }
+        item_name: { type: string, description: For NEW_ITEM }
+        category: { type: string, description: For NEW_ITEM }
+        unit: { type: string, description: For NEW_ITEM }
+        note: { type: string }

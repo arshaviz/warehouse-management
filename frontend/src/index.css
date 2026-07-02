@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  @apply bg-zinc-50 text-zinc-900 font-sans antialiased;
+}
+
+/* tabular figures everywhere numbers appear */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}

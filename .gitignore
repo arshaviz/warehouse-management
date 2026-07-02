@@ -1,0 +1,34 @@
+# Secrets / local config
+.env
+.env.local
+*.local
+.mcp.json
+
+# Local process docs & design tooling (root only — backend/docs/openapi.yaml still tracked)
+/docs/
+/DESIGN.md
+
+# Go
+/backend/bin/
+/backend/tmp/
+*.exe
+*.test
+*.out
+
+# Node / frontend
+node_modules/
+/frontend/dist/
+/frontend/.vite/
+npm-debug.log*
+yarn-error.log*
+
+# TS/Vite build artifacts (generated from *.ts sources)
+*.tsbuildinfo
+/frontend/vite.config.js
+/frontend/vite.config.d.ts
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
